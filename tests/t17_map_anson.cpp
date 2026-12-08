@@ -99,8 +99,10 @@ TEST(T17_MapAnson, Serialize) {
     ASSERT_NE(string::npos, json.find("\"zsu\""));
     ASSERT_NE(string::npos, json.find("\"ura\""));
     ASSERT_NE(string::npos, json.find(DomainSettings::_type_));
-    ASSERT_NE(string::npos, json.find(DocProfile::_type_));
-    ASSERT_NE(string::npos, json.find(Device::_type_));
+    // DomainSettings.profile and DocProfile.device are fields of their declared types: without "type"
+    ASSERT_EQ(string::npos, json.find(DocProfile::_type_));
+    ASSERT_EQ(string::npos, json.find(Device::_type_));
+    ASSERT_NE(string::npos, json.find(R"("profile": {"customExt")"));
     ASSERT_NE(string::npos, json.find("X0001"));
 
     DesktopSettings ds2;

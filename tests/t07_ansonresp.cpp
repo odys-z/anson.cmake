@@ -81,7 +81,7 @@ TEST(T07_AnsonResponse, Serialize) {
                R"("body": [{"type": "io.odysz.semantic.jprotocol.AnsonResp",)"
                R"("a": "NA","uri": "AnsonResponse.Serialize","m": "TEST AnsonRespse Serialize",)"
                R"("map": {},"rs": []}],"code": "ok",)"
-               R"("header": {"type": "io.odysz.semantic.jprotocol.AnsonHeader","iv64": "","ssToken": "","ssid": "","uid": "","usrAct": []},)"
+               R"("header": {"iv64": "","ssToken": "","ssid": "","uid": "","usrAct": []},)"
                R"("port": "query","seq": 0,"version": ""})")
               , json_result) << "serialzied josn string";
 }

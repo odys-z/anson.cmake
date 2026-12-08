@@ -688,6 +688,18 @@ inline static void register_varctors() {
     LangExt::register_ctor("list<list<LangExt::VarType", f);
 }
 
+/**
+ * Registers the conversion shared_ptr<D> -> shared_ptr<B>, so that a slot declared as shared_ptr<B>,
+ * a field, a list element, or a map value, can hold a D deserialized from its "type".
+ * D must also have a function "create_ptr" registered, returning a shared_ptr<D>.
+ *
+ * E.g. register_ptr_conv<DocProfile, JProfile>() for a field shared_ptr<JProfile> profile.
+ */
+template<typename D, typename B>
+inline static void register_ptr_conv() {
+    entt::meta_factory<std::shared_ptr<D>>().template conv<std::shared_ptr<B>>();
+}
+
 // inline static function<shared_ptr<Anson>(const Anson&)> create_ptr = [](const Anson & inst) {
 //     return make_shared<Anson>(inst);
 // };

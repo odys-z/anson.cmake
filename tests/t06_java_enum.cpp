@@ -55,7 +55,7 @@ TEST(T06_JAVAENUM, PORT) {
     usreq.seq = 0;
     json_input = usreq.toBlock(contxt);
     ASSERT_EQ(R"({"type": "io.odysz.semantic.jprotocol.AnsonMsg","body": [],)"
-              R"("code": "ok","header": {"type": "io.odysz.semantic.jprotocol.AnsonHeader","iv64": "","ssToken": "","ssid": "","uid": "","usrAct": []},)"
+              R"("code": "ok","header": {"iv64": "","ssToken": "","ssid": "","uid": "","usrAct": []},)"
               R"("port": "echo","seq": 0,"version": ""})",
               json_input)  << "serialize usreq";
 }

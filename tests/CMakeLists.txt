@@ -45,6 +45,7 @@ add_executable(unit_tests
   t15_multi_context.cpp
   t16_envpath.cpp
   t17_map_anson.cpp
+  t18_polymorph.cpp
 )
 
 # Generated headers copied from Anclient, see anclient-gen/README.md

@@ -148,8 +148,16 @@ inline static ostream& serialize_list(ostream& os, const meta_any &list_any,
 inline static ostream& serialize_map(ostream& os, const meta_any &map_any,
                                      const vector<string> &val_type, const JsonOpt &opts) ;
 
+inline static ostream& serialize_envelope(ostream &os, const Anson& anson, const JsonOpt &opts,
+                                         bool with_type = true);
+
+/**
+ * @param field true if inst is a field's value, which is written without "type" if it is of the field's
+ * declared type, val_type[0]. Elements of a list and values of a map are always written with "type",
+ * as the Java parser can't build them otherwise.
+ */
 inline static ostream& serialize_val(ostream& os, meta_any &inst,
-                       const vector<string> &val_type, const JsonOpt &opts) {
+                       const vector<string> &val_type, const JsonOpt &opts, bool field = false) {
     if (val_type[0].starts_with("list<")) {
         if (inst) {
             vector<string> valtype  = Regex::parseListValtype(val_type[0]);
@@ -169,6 +177,19 @@ inline static ostream& serialize_val(ostream& os, meta_any &inst,
     else {
         AnsonAst* fd_ast = opts.ast<AnsonAst>(val_type[0]);
         if (fd_ast) {
+            // a shared_ptr<T>: the object, or null
+            if (inst && inst.type().is_pointer_like()) {
+                meta_any obj = *inst;
+                if (!obj)
+                    return os << "null";
+                return serialize_val(os, obj, val_type, opts, field);
+            }
+
+            // a field of its declared type: no "type"
+            if (field && !fd_ast->isEnum && !fd_ast->isPortEnum)
+                if (const Anson* an = inst.try_cast<const Anson>(); an && an->anclass == val_type[0])
+                    return serialize_envelope(os, *an, opts, false);
+
             serialize_jsonable(os, inst, *fd_ast, opts);
         }
         else {
@@ -277,7 +298,7 @@ inline static ostream& serialize_fields(ostream &os,
 
             os << '\"' << fn << R"(": )";
             // os << '\"' << Anson::escape(string{fn}, opts) << R"(": )";
-            serialize_val(os, meta_val, vector<string>{LangExt::trim(f.dataAnclass), f.isptr}, opts);
+            serialize_val(os, meta_val, vector<string>{LangExt::trim(f.dataAnclass), f.isptr}, opts, true);
         }
     }
     return os;
@@ -314,14 +335,19 @@ inline static ostream& serialize_kvs(ostream &os, const Anson& anson, const Json
     return serialize_fields(os, fields, anson, opts);
 }
 
-inline static ostream& serialize_envelope(ostream &os, const Anson& anson, const JsonOpt &opts) {
+/**
+ * @param with_type false for a field's value of the field's declared type, see serialize_val().
+ */
+inline static ostream& serialize_envelope(ostream &os, const Anson& anson, const JsonOpt &opts,
+                                         bool with_type) {
     os << '{';
-    if (opts.serialize_type) {
+    with_type = with_type && opts.serialize_type;
+    if (with_type) {
         os << R"("type": ")" + anson.type + '"';
     }
 
     AnsonAst *ast = opts.ast<AnsonAst>(anson.anclass);
-    if (ast && ast->fields.size() > 0 && opts.serialize_type) os << ",";
+    if (ast && ast->fields.size() > 0 && with_type) os << ",";
 
     serialize_kvs(os, anson, opts);
     return  os << '}';
@@ -346,6 +372,12 @@ struct ParseNode {
 
     bool is_list = false;
     bool is_map = false;
+
+    /**
+     * An object not built yet, waiting for its first key: if that is "type", the object is built
+     * of the type named in json, otherwise of the declared type, val_astid, see EnTTSaxParser::build().
+     */
+    bool pending = false;
 
     id_type activekey = 0;
     string map_key;
@@ -455,21 +487,9 @@ private:
      */
     bool put(ParseNode& node, id_type key, meta_any val) {
         if (node.is_list || node.is_map) {
-            if (node.is_val_ptr) {
-                // list<shared_ptr<T>, map<string, shared_ptr<T>
-                meta_type obj_type = val.type();
-                auto create_ptr = obj_type.func("create_ptr"_hs);
-                if (!create_ptr) {
-                    anerror(std::format("put(): function create_ptr({}-{}) is not registered.",
-                                        std::string{obj_type.info().name()}, node.val_astid));
-                    return false;
-                }
-                val = create_ptr.invoke(val);
-                if (!val) {
-                    anerror("put(): create_ptr() failed for "s + node.val_astid);
-                    return false;
-                }
-            }
+            // list<shared_ptr<T>, map<string, shared_ptr<T>
+            if (node.is_val_ptr && !(val = to_ptr(std::move(val), node.val_astid)))
+                return false;
 
             if (node.is_list) {
                 auto view = node.instance.as_sequence_container();
@@ -497,10 +517,107 @@ private:
             anerror(std::format("put(): Cannot find field by key-id: {}, map_key: {}", key, node.map_key));
             return false;
         }
+        // a shared_ptr<T> field
+        if (data.type().is_pointer_like() && val && !val.type().is_pointer_like()
+            && !(val = to_ptr(std::move(val), std::string{data.name()})))
+            return false;
+
         if (!data.set(node.instance, std::move(val))) {
             anerror("put(): Failed to set "s + std::string{data.name()});
             return false;
         }
+        return true;
+    }
+
+    /**
+     * Wraps an object into a shared_ptr, with its registered function create_ptr.
+     * For a slot declared as shared_ptr<Base> to hold it, the conversion
+     * shared_ptr<T> -> shared_ptr<Base> must be registered, see register_ptr_conv().
+     */
+    meta_any to_ptr(meta_any val, const std::string& slot_name) {
+        meta_type obj_type = val.type();
+        auto create_ptr = obj_type.func("create_ptr"_hs);
+        if (!create_ptr) {
+            anerror(std::format("to_ptr(): function create_ptr({}) is not registered, for {}.",
+                                std::string{obj_type.info().name()}, slot_name));
+            return {};
+        }
+        meta_any ptr = create_ptr.invoke(val);
+        if (!ptr)
+            anerror("to_ptr(): create_ptr() failed for "s + slot_name);
+        return ptr;
+    }
+
+    /** Whether the AST subclass is base or derives from it, following AnsonAst::baseAnclass. */
+    bool is_subclass(const std::string& subclass, const std::string& base) {
+        std::string c = subclass;
+        for (int depth = 0; !LangExt::isblank(c) && depth < 64; depth++) {
+            if (c == base)
+                return true;
+            if (!contxt->has_ast(c))
+                return false;
+            c = contxt->ast<AnsonAst>(c)->baseAnclass;
+        }
+        return false;
+    }
+
+    /**
+     * Builds the pending object of node, the top of the stack, at its first key (see key()).
+     *
+     * The object is of the type named by "type" in json, if that is a subclass of the declared type,
+     * node.val_astid, and the slot can hold it, i.e. is a shared_ptr (a field, a list element, or a map value).
+     * Otherwise it is of the declared type, with a warning if json named another type.
+     *
+     * Same as before, an object of the declared type in a field held by value is the member itself.
+     *
+     * @param json_type the value of "type", or empty if the object has no leading "type".
+     */
+    bool build(ParseNode& node, const std::string& json_type) {
+        node.pending = false;
+        if (stack.size() < 2) {
+            anerror("build(): An object to be built without a parent.");
+            return false;
+        }
+        ParseNode& parent = stack[stack.size() - 2];
+
+        const std::string declared = node.val_astid;
+        std::string actual = declared;
+
+        meta_data field;    // if parent is an object
+        bool ptr_slot = false;
+        if (parent.is_list || parent.is_map)
+            ptr_slot = parent.is_val_ptr;
+        else {
+            field = find_field_recursive(parent.instance.type(), node.activekey);
+            ptr_slot = field && field.type().is_pointer_like();
+        }
+
+        if (!LangExt::isblank(json_type) && json_type != declared) {
+            if (!is_subclass(json_type, declared))
+                anwarn(std::format("build(): {} is not a subclass of the declared type {}, which is used instead.",
+                                   json_type, declared));
+            else if (!ptr_slot)
+                anwarn(std::format("build(): A {} is held by value, can't be a {}. The declared type is used. "
+                                   "Declare it as a shared_ptr for a subclass.",
+                                   declared, json_type));
+            else
+                actual = json_type;
+        }
+
+        if (actual == declared && field && !ptr_slot)
+            node.instance = field.get(parent.instance);
+        else {
+            meta_type type = resolve(hashed_string{actual.c_str()});
+            if (type)
+                node.instance = type.construct();
+            if (!node.instance) {
+                anerror("build(): Cannot construct an object of "s + actual);
+                return false;
+            }
+        }
+
+        node.val_astid = actual;
+        node.entt_metatype = node.instance.type();
         return true;
     }
 
@@ -573,7 +690,7 @@ public:
                         fd_astid = ast->find_field_astid(contxt->asts, fieldname);
 
                         if (contxt->asts->contains(fd_astid))
-                            push_obj(datafield.get(stack.back().instance), fd_astid, active_key);
+                            push_pending(fd_astid, active_key);
                         else { // e.g. map<string, string
                             meta_any inst = datafield.get(stack.back().instance);
                             push_map(inst, active_key, fd_astid);
@@ -590,18 +707,7 @@ public:
                     AnsonAst *ast = contxt->ast<AnsonAst>(top.val_astid);
                     fd_astid = top.val_astid;
 
-                    meta_type type = resolve(hashed_string{fd_astid.c_str()});
-                    if (type) {
-                        meta_any inst = type.construct();
-                        if (contxt->asts->contains(fd_astid))
-                            push_obj(inst, fd_astid, active_key);
-                        else
-                            push_map(inst, active_key, fd_astid);
-                    }
-                    else {
-                        anerror("start_obj(): Primative types can not be here?");
-                        anerror("start_obj(): Cannot start an object in a map with ast id:"s + fd_astid);
-                    }
+                    push_pending(fd_astid, active_key);
                 }
             } else if (top.is_list) {
                 // top.map_key should be empty;
@@ -612,18 +718,7 @@ public:
 
                     std::string fd_astid;
                     fd_astid = top.val_astid;
-                    meta_type type = resolve(hashed_string{fd_astid.c_str()});
-                    if (type) {
-                        meta_any inst = type.construct();
-                        if (contxt->asts->contains(fd_astid))
-                            push_obj(inst, fd_astid, active_key);
-                        else
-                            push_map(inst, active_key, fd_astid);
-                    }
-                    else {
-                        anerror("start_obj(): Primative types can not be here?");
-                        anerror("start_obj(): Cannot start an object in a list with ast id:"s + fd_astid);
-                    }
+                    push_pending(fd_astid, active_key);
                 }
                 else
                     anerror("start_obj(): Cannot find ast "s + top.val_astid);
@@ -650,6 +745,9 @@ public:
         andebug(std::format("key(): deserializing key {} (id: {})", val, active_key));
 
         if (!stack.empty()) {
+            if (stack.back().pending && val != "type")
+                // the first key is not "type": an object of the declared type
+                build(stack.back(), "");
             stack.back().map_key = val;
         }
 
@@ -658,6 +756,10 @@ public:
 
     bool end_object() override {
         if (stack.size() > 1) {
+            if (stack.back().pending)
+                // {}: an object of the declared type
+                build(stack.back(), "");
+
             ParseNode top = stack.back();
             stack.pop_back();
 
@@ -685,6 +787,14 @@ public:
     bool string(string_t& val) override {
         andebug(std::format("string(): {}, top.is_list: {}, top.is_map: {}, map_key: {}",
                 val, stack.back().is_list, stack.back().is_map, stack.back().map_key));
+
+        if (!stack.empty() && stack.back().pending) {
+            // the value of the first key, "type"
+            build(stack.back(), val);
+            std::string built = stack.back().val_astid;
+            set_value(built);
+            return true;
+        }
 
         set_value(val);
         return true;
@@ -789,6 +899,15 @@ public:
 
     void push(T &obj, std::string astid) {
         push_obj(forward_as_meta(obj), astid, 0);
+    }
+
+    /**
+     * Pushes an object of the declared type astid, to be built by build() at its first key.
+     */
+    void push_pending(const std::string& astid, id_type active_key) {
+        stack.push_back({.entt_metatype = resolve(hashed_string{astid.c_str()}),
+                         .val_astid = astid, .is_list = false, .is_map = false,
+                         .pending = true, .activekey = active_key});
     }
 
     void push_obj(meta_any inst, const std::string& astid, id_type active_key) {

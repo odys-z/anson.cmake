@@ -123,8 +123,10 @@ R"json({"type": "io.odysz.semantic.jprotocol.AnsonMsg", "code": "ok", "opts": nu
 
     string s = msg.toBlock(opts);
     anlog(s);
-    std::regex kv_pathpage(R"("type": "io.odysz.semantic.tier.docs.PathsPage")");
+    // syncingPage is a field of its declared type, PathsPage: written without "type"
+    std::regex kv_pathpage(R"("syncingPage": \{"clientPaths")");
     ASSERT_TRUE(std::regex_search(s, kv_pathpage));
+    ASSERT_EQ(string::npos, s.find(R"("type": "io.odysz.semantic.tier.docs.PathsPage")"));
     // ISSUE bug is tolerated here. expecting VarType of int 0.
     ASSERT_EQ(LangExt::VarType{"0"}, msg.Body().syncingPage.clientPaths["C:/Users/github/anclient/examples/example.slint/build/app/ast/desktop-settings.ast.json"][4]);
     std::regex kv_clientpaths(R"("clientPaths": \{"C:/Users/github/anclient/examples/example.slint/build/app/ast/desktop-settings.ast.json": \["slint.test","prv","admin","2026-07-22","0"\]\})");

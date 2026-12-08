@@ -173,7 +173,7 @@ TEST(T05_Anson, Serialize_Msg) {
     ASSERT_EQ(R"({"type": "io.odysz.semantic.jprotocol.AnsonMsg",)"
               R"("body": [{"type": "io.odysz.semantic.jserv.echo.EchoReq","a": "echo","uri": "","echo": "Hello World"}],)"
               R"("code": "ok",)"
-              R"("header": {"type": "io.odysz.semantic.jprotocol.AnsonHeader","iv64": "","ssToken": "","ssid": "","uid": "","usrAct": []},)"
+              R"("header": {"iv64": "","ssToken": "","ssid": "","uid": "","usrAct": []},)"
               R"("port": "query","seq": 8964,"version": ""})"
               , json_result);
 }
