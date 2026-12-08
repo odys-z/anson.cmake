@@ -117,6 +117,7 @@ inline static void register_asts(AstMap &asts) {
         .data<&anson::AnsonField::fieldname>("fieldname")
         .data<&anson::AnsonField::dataAnclass>("dataAnclass")
         .data<&anson::AnsonField::valType>("valType")
+        .data<&anson::AnsonField::isptr>("isptr")
         ;
 
     ast = new AnsonAst(AnsonField_type);
@@ -126,7 +127,8 @@ inline static void register_asts(AstMap &asts) {
     ast->fields = map<string, AnsonField>{
         {"fieldname", {.fieldname="fieldname", .dataAnclass="string"}},
         {"valType", {.fieldname="valType", .dataAnclass="string"}},
-        {"dataAnclass", {.fieldname="dataAnclass", .dataAnclass="string"}}
+        {"dataAnclass", {.fieldname="dataAnclass", .dataAnclass="string"}},
+        {"isptr", {.fieldname="isptr", .dataAnclass="string"}}
     };
 
     asts[AnsonField_type] = unique_ptr<AnsonAst>(ast);
