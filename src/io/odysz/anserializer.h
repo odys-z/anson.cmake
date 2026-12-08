@@ -215,11 +215,8 @@ inline static ostream& serialize_map(ostream& os, const meta_any &map_any,
                 if (first) first = false; else os << ',';
                 os << '"' << k.cast<const string&>() << "\": ";
 
-                // map<string, shared_ptr<T>>: dereference to the T
                 entt::meta_any element_obj = "true" == val_type[1] ? *v : v.as_ref();
 
-                // The map comes from get_field_instance() of a const Anson, so
-                // its values are const: a non-const try_cast returns nullptr.
                 if (!element_obj)
                     os << "null";
                 else if (auto* p = element_obj.try_cast<const IJsonable>())
