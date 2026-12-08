@@ -855,6 +855,10 @@ public:
         return encoded;
     }
 
+    /**
+     * @param base64 standard alphabet, padded, no new lines
+     * @return the bytes, empty if base64 is empty or not valid
+     */
     inline static std::vector<unsigned char> decode64(const std::string& base64) {
         BIO *bio, *b64;
         std::vector<unsigned char> buffer(base64.length());
@@ -863,7 +867,7 @@ public:
         bio = BIO_push(b64, bio);
         BIO_set_flags(bio, BIO_FLAGS_BASE64_NO_NL); // Important: No newlines
         int length = BIO_read(bio, buffer.data(), base64.length());
-        buffer.resize(length);
+        buffer.resize(length > 0 ? length : 0); // BIO_read() returns -1 or 0 on errors
         BIO_free_all(bio);
         return buffer;
     }

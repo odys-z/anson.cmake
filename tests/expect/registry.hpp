@@ -106,7 +106,7 @@ public:
     string jserv;
     string optime;
     string oper;
-    long nyquence;
+    long nyquence{};
     string synuid;
 
     Synode() : Anson() {
@@ -202,10 +202,10 @@ public:
     SynOrg org;
     vector<Synode> peers;
     string mode;
-    bool https;
+    bool https{};
     string admin;
-    float syncIns;
-    int chsize;
+    float syncIns{};
+    int chsize{};
 
     SynodeConfig() : Anson() {
         Type(_type_);
@@ -300,9 +300,11 @@ public:
     inline static const string menu = "menu.serv";
 
     Centralport(const JsonOpt* ctx) : JavaEnum(ctx, _type_, "_sentinel_") {
+        Anclass(_type_);
     }
 
     Centralport(const JsonOpt* ctx, const string& enumval) : JavaEnum(ctx, _type_, enumval) {
+        Anclass(_type_);
     }
 };
 
