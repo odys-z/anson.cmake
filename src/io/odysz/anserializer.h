@@ -210,33 +210,29 @@ inline static ostream& serialize_map(ostream& os, const meta_any &map_any,
     if (AnsonAst * ast = opts.ast<AnsonAst>(val_type[0]); ast) {
         if (!ast->isJsonable)
             anerror(string_view(std::format("Ast {} is not jsonable? ", ast->anclass)));
-        else {
-            if ("true" == val_type[1]) {
-                if (auto view = map_any.as_associative_container(); view) {
-                    for (auto [k, v] : view) {
-                        if (first) first = false; else os << ',';
-                        entt::meta_any element_obj = *v;
-                        if (element_obj) {
-                            if (auto* anson_inst = element_obj.try_cast<anson::Anson>()) {
-                                anson_inst->toBlock(os, opts);
-                            } else {
-                                anerror("Element in map is not inherit from Anson!");
-                            }
-                        }
-                    }
-                }
-            }
-            else {
-                if (auto view = map_any.as_associative_container(); view) {
-                    for (auto [k, v] : view) {
-                        if (first) first = false; else os << ',';
-                        if (auto* p = v.try_cast<IJsonable>()) {
-                            p->toBlock(os, opts);
-                        }
-                    }
+        else if (auto view = map_any.as_associative_container(); view) {
+            for (auto [k, v] : view) {
+                if (first) first = false; else os << ',';
+                os << '"' << k.cast<const string&>() << "\": ";
+
+                // map<string, shared_ptr<T>>: dereference to the T
+                entt::meta_any element_obj = "true" == val_type[1] ? *v : v.as_ref();
+
+                // The map comes from get_field_instance() of a const Anson, so
+                // its values are const: a non-const try_cast returns nullptr.
+                if (!element_obj)
+                    os << "null";
+                else if (auto* p = element_obj.try_cast<const IJsonable>())
+                    p->toBlock(os, opts);
+                else {
+                    anerror(std::format("serialize_map(): Element of map<string, {}> is not an IJsonable.",
+                                        val_type[0]));
+                    os << "null";
                 }
             }
         }
+        else
+            anerror("serialize_map(): Not an associative container, map<string, "s + val_type[0]);
     }
     else if (auto view = map_any.as_associative_container(); view) {
         bool first = true;
