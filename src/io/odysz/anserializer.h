@@ -353,6 +353,12 @@ inline const IJsonable* Anson::toBlock(ostream& os, const JsonOpt& opts) const {
 struct ParseNode {
     meta_any instance;
 
+    /** The EnTT type of val_astid: list.value_type(), map.mapped_type(), or the object's type. */
+    meta_type entt_metatype;
+    /**
+     * The AST id of the values in the node: the element type of a list, the value type of a map,
+     * or, for an object, the object's own type.
+     */
     string val_astid;
     bool is_val_ptr = false;
 
@@ -380,66 +386,143 @@ private:
         return nullptr;
     }
 
+    /**
+     * Converts a JSON scalar to the declared type of the value going into node,
+     * the same way whether node is a list, a map or an object (the field of key):
+     *
+     * - VarType: wrapped into a VarType;
+     * - a port enum or an enum: constructed from the string value;
+     * - another type with an AST, i.e. an Anson: not set (yet);
+     * - otherwise the scalar itself, converted by EnTT when it is put.
+     *
+     * @param node the node the value is going into, see put().
+     * @param key the field key, if node is an object.
+     * @return the value, or an empty meta_any if it cannot be (or is not to be) set.
+     */
     template<typename V>
-    bool insert_list(auto &list_v, V&& val) {
+    meta_any to_value(ParseNode& node, id_type key, V&& val) {
         using Tv = std::decay_t<V>;
-        try {
-            // Get the type the container actually expects
-            auto expected_type = list_v.value_type();
 
-            if (expected_type == entt::resolve<LangExt::VarType>()) {
-                // The container is vector<VarType>.
-                // We must explicitly create the variant so EnTT doesn't have to guess.
-                LangExt::VarType variant_val;
+        // the declared type of the value: of a list element, a map value, or a field
+        meta_type val_type;
+        AnsonAst *val_ast = nullptr;    // null for primitive types, e.g. string, VarType
 
-                if constexpr (std::is_constructible_v<LangExt::VarType, Tv>) {
-                    variant_val = std::forward<V>(val);
-                } else {
-                    // FIXME this is a big problem - can be types other than string.
-                    variant_val = std::to_string(val);
-                    // doesn't work: variant_val = LangExt::VarType{val};
-                }
-
-                // Wrap the variant in a meta_any and insert
-                list_v.insert(list_v.end(), entt::meta_any{std::move(variant_val)});
-            }
-            else {
-                // The container is vector<int>, vector<string>, etc.
-                // Insert the raw value directly.
-                list_v.insert(list_v.end(), std::forward<V>(val));
-            }
-            return true;
-        } catch(...) {
-            return false;
+        if (node.is_list || node.is_map) {
+            val_type = node.entt_metatype;
+            val_ast = contxt->ast<AnsonAst>(node.val_astid);
         }
+        else {
+            auto data = find_field_recursive(node.instance.type(), key);
+            if (!data) {
+                // Debug Notes: to avoid error: SEH exception, don't call node.instance.type().name()
+                anerror(std::format("to_value(): Cannot find field by key-id: {}, map_key: {}",
+                                    key, node.map_key));
+                return {};
+            }
+            if (!contxt->has_ast(node.val_astid)) {
+                anerror(string_view("to_value(): Cannot find AST "s + node.val_astid));
+                return {};
+            }
+            val_type = data.type();
+            val_ast = find_field_ast(contxt->ast<AnsonAst>(node.val_astid), std::string{data.name()});
+        }
+
+        if (val_type == entt::resolve<LangExt::VarType>()) {
+            // Create the variant explicitly, so EnTT doesn't have to guess.
+            LangExt::VarType variant_val;
+            if constexpr (std::is_constructible_v<LangExt::VarType, Tv>)
+                variant_val = std::forward<V>(val);
+            else
+                // FIXME this is a big problem - can be types other than string, e.g. bool -> "1".
+                variant_val = std::to_string(val);
+            return meta_any{std::move(variant_val)};
+        }
+
+        if (val_ast == nullptr)
+            return meta_any{std::forward<V>(val)};
+
+        std::string string_val;
+        if constexpr (std::is_same_v<Tv, std::string>)
+            string_val = val;
+        else if constexpr (std::is_same_v<Tv, bool>)
+            string_val = val ? "true" : "false";
+        else
+            string_val = std::to_string(val);
+
+        if (val_ast->isPortEnum) {
+            // AnsonMsg.port is a type of IPort, can be types otherthan registered.
+            // The declared type is not enough.
+            // 39fc96b72ae778d024c9ea21bc17bd16c9a60707
+            entt::meta_type enumtype = entt::resolve(val_ast->enttypeid);
+            return enumtype.construct(contxt, string_val);
+        }
+        if (val_ast->isEnum)
+            return ((AnsonJavaEnumAst*)val_ast)->get_field_instance(Anson(), string_val);
+
+        andebug(std::format("to_value(): Ignoring a scalar of type {}", val_ast->anclass));
+        return {};
     }
 
-    template<typename V>
-    bool insert_map(auto &map_v, const std::string& key, V&& val) {
-        using Tv = std::decay_t<V>;
-        try {
-            auto expected_type = map_v.value_type();
-
-            if (expected_type == entt::resolve<pair<const std::string, LangExt::VarType>>()) {
-                LangExt::VarType variant_val;
-
-                if constexpr (std::is_constructible_v<LangExt::VarType, Tv>) {
-                    variant_val = std::forward<V>(val);
-                } else {
-                    variant_val = std::to_string(val);
+    /**
+     * Puts a value into node: the one place to set a deserialized value,
+     * a JSON scalar (see to_value()), a finished object, or a finished list.
+     *
+     * - node.is_list: appends to the list, as a shared_ptr if node.is_val_ptr;
+     * - node.is_map: inserts with the key node.map_key, as a shared_ptr if node.is_val_ptr;
+     * - otherwise: sets the field of node.instance with key.
+     */
+    bool put(ParseNode& node, id_type key, meta_any val) {
+        if (node.is_list || node.is_map) {
+            if (node.is_val_ptr) {
+                // list<shared_ptr<T>, map<string, shared_ptr<T>
+                meta_type obj_type = val.type();
+                auto create_ptr = obj_type.func("create_ptr"_hs);
+                if (!create_ptr) {
+                    anerror(std::format("put(): function create_ptr({}-{}) is not registered.",
+                                        std::string{obj_type.info().name()}, node.val_astid));
+                    return false;
                 }
+                val = create_ptr.invoke(val);
+                if (!val) {
+                    anerror("put(): create_ptr() failed for "s + node.val_astid);
+                    return false;
+                }
+            }
 
-                map_v.insert(key, entt::meta_any{std::move(variant_val)});
+            if (node.is_list) {
+                auto view = node.instance.as_sequence_container();
+                if (view && view.insert(view.end(), std::move(val))) {
+                    andebug("put(): List size: " + std::to_string(view.size()));
+                    return true;
+                }
+                anerror("put(): Failed to append a value to list<"s + node.val_astid);
+                return false;
             }
             else {
-                map_v.insert(key, std::forward<V>(val));
+                auto view = node.instance.as_associative_container();
+                if (view && view.insert(meta_any{node.map_key}, std::move(val))) {
+                    andebug("put(): Map size: " + std::to_string(view.size()));
+                    return true;
+                }
+                anerror(std::format("put(): Failed to insert [{}] into map<string, {} (type mismatch or the key exists)",
+                                    node.map_key, node.val_astid));
+                return false;
             }
-            return true;
-        } catch(...) {
+        }
+
+        auto data = find_field_recursive(node.instance.type(), key);
+        if (!data) {
+            anerror(std::format("put(): Cannot find field by key-id: {}, map_key: {}", key, node.map_key));
             return false;
         }
+        if (!data.set(node.instance, std::move(val))) {
+            anerror("put(): Failed to set "s + std::string{data.name()});
+            return false;
+        }
+        return true;
     }
 
+    /** Sets a JSON scalar into the top node. */
     template<typename V>
     void set_value(V&& val) {
         if (stack.empty()){
@@ -448,110 +531,11 @@ private:
         }
 
         auto& top = stack.back();
-
-        if (top.is_list) {
-            andebug(std::format("set_value(): setting value in list: {}", top.val_astid));
-            auto view = top.instance.as_sequence_container();
-            if (view) {
-                insert_list(view, val);
-                andebug("set_value(): List size: " + std::to_string(view.size()));
-            }
-            else
-                anerror(std::format("set_value(): Failed to set list value: {}", val));
+        if (!top.is_list && !top.is_map && active_key == 0)
             return;
-        }
-        else if (top.is_map) {
-            andebug(std::format("set_value(): setting value in map: {}", top.map_key));
-            auto view = top.instance.as_associative_container();
-            if (view) {
-                // bool ins = view.insert(top.map_key, std::forward<V>(val));
-                insert_map(view, top.map_key, val);
-                andebug("set_value(): Map size: " + std::to_string(view.size()));
-            }
-            else
-                anerror(std::format("set_value(): Failed to set a map pair: {}", val));
-            return;
-        }
-        else if (active_key != 0) {
-            if (contxt->primtypes.contains(top.val_astid)) {
-                if (!top.is_map)
-                    anerror("set_value(): Why here\n\n??????????\n\n");
 
-                andebug("set_value(): set to supposed map");
-                auto view = top.instance.as_associative_container();
-                if (view) {
-                    view.insert(top.map_key, std::forward<V>(val));
-                }
-                else
-                    anerror("set_value(): Why cannot set value to map?");
-
-                andebug("set_value(): Map size after insert: " + std::to_string(view.size()));
-                return;
-            }
-
-            auto data = find_field_recursive(top.instance.type(), active_key);
-            if (data) {
-                std::string fieldname{data.name()};
-                andebug(std::format("set_value(): setting {}, active_key: {}",
-                                fieldname, active_key));
-
-                if (!contxt->has_ast(top.val_astid)) {
-                    anerror(string_view("set_value(): Cannot find AST "s + top.val_astid));
-                    return;
-                }
-
-                std::string string_val;
-                if constexpr (std::is_same_v<std::decay_t<V>, std::string>)
-                    string_val = std::forward<V>(val);
-                else if constexpr (std::is_same_v<std::decay_t<V>, bool>)
-                    string_val = val ? "true" : "false";
-                else
-                    string_val = std::to_string(val);
-
-                AnsonAst* ast = contxt->ast<AnsonAst>(top.val_astid);
-                AnsonAst *fd_ast = find_field_ast(ast, fieldname);
-
-                if (fd_ast != nullptr) {
-                    if (fd_ast->isPortEnum) {
-                        // AnsonMsg.port is a type of IPort, can be types otherthan registered.
-                        // data.type() is not enough.
-                        // And a strong augment of deprecating Entt?
-                        //
-                        // 39fc96b72ae778d024c9ea21bc17bd16c9a60707
-                        // auto v = data.type().construct(string_val);
-                        // JavaEnum *je = v.template try_cast<JavaEnum>();
-                        // bool res = data.set(top.instance, v);
-
-                        entt::meta_type enumtype = entt::resolve(fd_ast->enttypeid);
-                        // AnsonJavaEnumAst* enumast = static_cast<AnsonJavaEnumAst*>(fd_ast);
-                        // std::string enm = enumast->encode.at(string_val);
-                        auto v = enumtype.construct(contxt, string_val);
-                        bool res = data.set(top.instance, v);
-                        if (!res)
-                            anerror("set_value(): failed to set "s + fieldname + " value: " + string_val);
-                        return;
-                    }
-                    if (fd_ast->isEnum) {
-                        AnsonJavaEnumAst *enum_ast = (AnsonJavaEnumAst*)fd_ast;
-                        bool res = data.set(top.instance, enum_ast->get_field_instance(Anson(), string_val));
-                        if (res) return;
-                    }
-                }
-                else {
-                    bool res = data.set(top.instance, std::forward<V>(val));
-                    if (!res)
-                        anerror("set_value(): failed to set "s + fieldname);
-                }
-            }
-            else {
-                // Debug Notes: to avoid error: SEH exception, don't call top.instance.type().name()
-                anerror(std::format("set_value(): Cannot find field by key-id: {}, top.map_key: {}",
-                                    active_key, top.map_key));
-
-                meta_type t = top.instance.type();
-                auto debug_agin = find_field_recursive(t, active_key);
-            }
-        }
+        if (meta_any v = to_value(top, active_key, std::forward<V>(val)); v)
+            put(top, active_key, std::move(v));
     }
 
 public:
@@ -607,10 +591,7 @@ public:
                         fd_astid = ast->find_field_astid(contxt->asts, fieldname);
 
                         if (contxt->asts->contains(fd_astid))
-                            stack.push_back({
-                                    .instance = datafield.get(stack.back().instance),
-                                    .val_astid=fd_astid, .activekey = active_key
-                            });
+                            push_obj(datafield.get(stack.back().instance), fd_astid, active_key);
                         else { // e.g. map<string, string
                             meta_any inst = datafield.get(stack.back().instance);
                             push_map(inst, active_key, fd_astid);
@@ -631,7 +612,7 @@ public:
                     if (type) {
                         meta_any inst = type.construct();
                         if (contxt->asts->contains(fd_astid))
-                            stack.push_back({.instance = inst, .val_astid=fd_astid, .activekey=active_key});
+                            push_obj(inst, fd_astid, active_key);
                         else
                             push_map(inst, active_key, fd_astid);
                     }
@@ -653,7 +634,7 @@ public:
                     if (type) {
                         meta_any inst = type.construct();
                         if (contxt->asts->contains(fd_astid))
-                            stack.push_back({.instance = inst, .val_astid=fd_astid, .activekey=active_key});
+                            push_obj(inst, fd_astid, active_key);
                         else
                             push_map(inst, active_key, fd_astid);
                     }
@@ -696,68 +677,13 @@ public:
     bool end_object() override {
         if (stack.size() > 1) {
             ParseNode top = stack.back();
-            id_type key0 = top.activekey;
             stack.pop_back();
 
-            if (!stack.empty() && key0 != 0) {
-                auto data = find_field_recursive(stack.back().instance.type(), key0);
-                if (data) {
-                    data.set(stack.back().instance, top.instance);
-                }
-                else if (stack.back().is_map) {
-                    meta_type val_type = resolve(hashed_string{stack.back().val_astid.c_str()});
-                    meta_type obj_type = top.instance.type();
-                    andebug(std::format("end_obj(): fd_type.id() {}, map_type.id() {}", val_type.alias(), obj_type.alias()));
-                    if (val_type.alias() == obj_type.alias()) {
-                        auto view = stack.back().instance.as_associative_container();
-                        if (view) {
-                            entt::meta_any key{std::move(stack.back().map_key)};
+            // the finished object goes into its parent: a field, a map, or a list
+            if (!stack.empty() && top.activekey != 0)
+                put(stack.back(), top.activekey, std::move(top.instance));
 
-                            bool success = view.insert(std::move(key), top.instance);
-
-                            if (!success) {
-                                anerror("end_obj(): Handle failure (type mismatch or key already exists");
-                            }
-                        }
-                    }
-                }
-                else if (stack.back().is_list) {
-                    meta_type obj_type = top.instance.type();
-                    std::string typname{obj_type.info().name()};
-                    andebug(std::format("end_obj(): list-container.type-id() {}, info: {}",
-                                        obj_type.alias(), typname));
-                        auto view = stack.back().instance.as_sequence_container();
-                        if (view) {
-
-                            meta_any success;
-                            if (stack.back().is_val_ptr) {
-                                auto func = obj_type.func("create_ptr"_hs);
-
-                                if (!func) {
-                                    anerror(std::format("end_obj(): function create_ptr({}-{}) is not registered.",
-                                                        typname, stack.back().val_astid));
-                                    return false;
-                                }
-
-                                andebug(std::format("end_obj(): Stack back instance's func<create_ptr> arity: {}",
-                                                    func.arity()));
-
-                                success = obj_type.func("create_ptr"_hs).invoke(top.instance);
-                                if (success)
-                                    success = view.insert(view.end(), success);
-                            }
-                            else
-                                success = view.insert(view.end(), top.instance);
-
-                            if (!success)
-                                anerror("end_obj(): Setting back the list is failed!");
-                            else
-                                andebug(std::format("end_obj(): Ok! Size of the inserted list of obj: {}",
-                                                    view.size()));
-                        }
-                }
-            }
-            active_key = key0;
+            active_key = top.activekey;
         }
         // else: TODO needing a stack resetting for re-enter.
         return true;
@@ -851,74 +777,15 @@ public:
     }
 
     bool end_array() override {
-
-        Anson* stack_ptr = stack.front().instance.try_cast<Anson>();
-        andebug(std::format("end_array(): Stack front addr: {:P}", (void*)stack_ptr));
-
         if (!stack.empty() && stack.back().is_list) {
-            auto finished_list = stack.back().instance;
-            id_type key_to_update = stack.back().activekey;
-            std::string field_to_update = stack.back().map_key;
-            id_type field_id = hashed_string(field_to_update.c_str());
-
+            ParseNode top = stack.back();
             stack.pop_back();
 
-            if (!stack.empty() && key_to_update != 0) {
-                auto data = find_field_recursive(stack.back().instance.type(), key_to_update);
-                if (data) {
-                    andebug(std::format(
-                        "end_array(): Setting back list {} : {}, size: {:#x} -> {}",
-                        data.name(), key_to_update,
-                        finished_list.as_sequence_container() ? finished_list.as_sequence_container().size() : -1,
-                        data.get(stack.back().instance).as_sequence_container().size()));
-
-                    bool res = data.set(stack.back().instance, finished_list);
-
-                    Anson* stack_ptr = stack.front().instance.try_cast<Anson>();
-                    andebug(std::format("end_array(): Stack back addr: {:P}", (void*)stack_ptr));
-
-                    if (res) {
-                        andebug(std::format("end_array(): The reference of this list is found. size: {}, field: {}, key-id: {}",
-                                            data.get(stack.back().instance).as_sequence_container().size(),
-                                            data.name(), key_to_update));
-                    }
-                    else
-                        anerror("end_array(): Failed to set back (copy) "s + std::string{data.name()});
-
-                    if (Anson* v = stack.back().instance.try_cast<anson::Anson>())
-                        // This line causes the lack of get_field_instance() callback problem for some basic type registration, e.g. SemanExpr.
-                        // andebug(v->toBlock(*IJsonable::contxt_ptr));
-                        ;
-                }
-                else if (stack.back().is_map) {
-                    if (!LangExt::has_ctor(stack.back().val_astid)) {
-                        anerror("end_array(): Not able to create map value without var_ctor in map of map<string, "
-                                + stack.back().val_astid);
-                        return false;
-                    }
-                    else {
-                        auto view = stack.back().instance.as_associative_container();
-                        entt::meta_any key_any{stack.back().map_key};
-                        bool res = view.insert(std::move(key_any), finished_list);
-
-                        andebug(std::format("end_array(): map [{}] , result size {}, res = {}",
-                                            stack.back().map_key, view.size(), res));
-                    }
-                }
-                else if (stack.back().is_list) {
-                    if (!LangExt::has_ctor(stack.back().val_astid)) {
-                        anerror("end_array(): Not able to create map value without var_ctor in list of list<"
-                            + stack.back().val_astid);
-                        return false;
-                    }
-                    else {
-                        auto view = stack.back().instance.as_sequence_container();
-                        view.insert(view.end(), finished_list);
-                        andebug(std::format("end_array(): list {}, size {}", stack.back().map_key, view.size()));
-                    }
-                }
-                else
-                    anerror("Can't be here, field rather than list, map, or an Anson triggered ending arrays ...");
+            // the finished list goes into its parent: a field, a map (map<string, list<...), or a list (list<list<...)
+            if (!stack.empty() && top.activekey != 0) {
+                andebug(std::format("end_array(): putting a list of {}, size {}", top.val_astid,
+                        top.instance.as_sequence_container() ? top.instance.as_sequence_container().size() : 0));
+                put(stack.back(), top.activekey, std::move(top.instance));
             }
         }
         return true;
@@ -939,9 +806,14 @@ public:
     }
 
     void push(T &obj, std::string astid) {
-        stack.push_back({.instance = forward_as_meta(obj),
+        push_obj(forward_as_meta(obj), astid, 0);
+    }
+
+    void push_obj(meta_any inst, const std::string& astid, id_type active_key) {
+        meta_type type = inst.type();
+        stack.push_back({.instance = std::move(inst), .entt_metatype=type,
                          .val_astid=astid, .is_list=false, .is_map=false,
-                         .activekey=0});
+                         .activekey=active_key});
     }
 
     void push_list(meta_any ref, id_type active_key, std::string list_type) {
@@ -950,7 +822,9 @@ public:
 
         bool is_ptr = val_anclass[1] == "true";
 
+        auto view = ref.as_sequence_container();
         stack.push_back({.instance = ref,
+                         .entt_metatype=view ? view.value_type() : meta_type{},
                          .val_astid=val_anclass[0],
                          .is_val_ptr=is_ptr,
                          .is_list=true, .is_map=false,
@@ -963,7 +837,9 @@ public:
         vector<std::string> val_anclass = Regex::parseMapValtype(map_type);
         andebug(std::format("push_map(): Map value data class: {}, ptr {}", val_anclass[0], val_anclass[1]));
 
+        auto view = map_inst.as_associative_container();
         stack.push_back({.instance = map_inst,
+                         .entt_metatype=view ? view.mapped_type() : meta_type{},
                          .val_astid=val_anclass[0],
                          .is_val_ptr=(val_anclass[1] == "true"),
                          .is_list=false, .is_map=true,

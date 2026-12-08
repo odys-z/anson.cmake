@@ -227,9 +227,6 @@ inline static void register_asts(AstMap &asts) {
             {"ctorsemantics", {.dataAnclass="list<" + AnCtor::_type_}}
         });
 
-    // Debug: AnsonAst* a = asts.at(AnsonAst::_type_).get(); // TODO DELETE
-    //
-
     // ISSUE 2026.6.23 shouldn't type AST = AnsonAst?
     AnsonJavaEnumAst *jeast = createAST<AnsonJavaEnumAst, AnsonJavaEnumAst>(
         asts, AnsonAst::_type_, map<string, AnsonField>{
