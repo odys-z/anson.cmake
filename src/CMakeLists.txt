@@ -19,7 +19,6 @@ add_library(anson INTERFACE
     io/odysz/module/langstring.h
     io/odysz/json.h
     io/odysz/entt_jserv.h
-    io/odysz/gen/semantier.hpp
 )
 
 add_library(anson::anson ALIAS anson)
@@ -32,7 +31,6 @@ target_sources(anson INTERFACE
         io/odysz/anson.h
         io/odysz/jprotocol.h
         io/odysz/json.h
-        io/odysz/gen/jserv.hpp
         io/odysz/dbmeta.h
         io/odysz/utils.h
         io/odysz/common.h

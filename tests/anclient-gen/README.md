@@ -17,4 +17,8 @@ Not a copy:
   has the doctier types (Device, ...) from there, and a second, different definition in
   the same binary would break the one-definition rule. (anclient.cmake's generated
   doctier.hpp adds SynDocollPort and `{}` initializers.)
-
+* `io/odysz/gen/semantier.hpp` only includes `expect/semantier.hpp`, the expected
+  jserv-gen output for the jsession types (JProfile, AnSessionReq, ...), used by t09 and
+  by `gen/doc_profile.hpp`. It was `src/io/odysz/gen/semantier.hpp`; it moved here so the
+  anson library no longer ships a header at the same include path as anclient.cmake's
+  generated semantier.hpp.

@@ -33,7 +33,7 @@ add_executable(unit_tests
   t08_resultset.h
   t09_autogen_Regex_Jservr.cpp
   test.common.h
-  ../src/io/odysz/gen/semantier.hpp
+  expect/semantier.hpp
   expect/t_10_doctier.hpp
   expect/wsport_tobe_generated.hpp
   expect/registry.hpp
