@@ -10,14 +10,15 @@
 
 #include <io/odysz/dbmeta.h>
 
+
 namespace anson {
 
 class PageInf : public anson::Anson {
 public:
     inline static const std::string _type_ = "io.odysz.transact.sql.PageInf";
-    long page;
-    long size;
-    long total;
+    long page{};
+    long size{};
+    long total{};
     vector<vector<string>> arrCondts;
     map<string, vector<LangExt::VarType>> mapCondts;
 
@@ -46,7 +47,10 @@ inline static void register_pageinfAst(JsonOpt* ctx) {
         .data<&anson::PageInf::total>("total")
         .data<&anson::PageInf::arrCondts>("arrCondts")
         .data<&anson::PageInf::mapCondts>("mapCondts")
+        .func<+[](const anson::PageInf& inst) { return std::make_shared<anson::PageInf>(inst); }>("create_ptr")
         ;
+
+    register_ptr_conv<anson::PageInf, Anson>();
 
         //
         ast->get_field_instance = [ast, ctx](const IJsonable& ans, const string& fieldname) -> meta_any {
@@ -80,7 +84,8 @@ public:
     string id;
     string synode0;
     string devname;
-    string toFolder;
+    string tofolder;
+    string org;
 
     Device() : Anson() {
         Type(_type_);
@@ -101,7 +106,8 @@ inline static void register_deviceAst(JsonOpt* ctx) {
         {"id", {.dataAnclass="string"} },
         {"synode0", {.dataAnclass="string"} },
         {"devname", {.dataAnclass="string"} },
-        {"toFolder", {.dataAnclass="string"} },
+        {"tofolder", {.dataAnclass="string"} },
+        {"org", {.dataAnclass="string"} },
        });
 
     entt::meta_factory <anson::Device> ()
@@ -113,8 +119,12 @@ inline static void register_deviceAst(JsonOpt* ctx) {
         .data<&anson::Device::id>("id")
         .data<&anson::Device::synode0>("synode0")
         .data<&anson::Device::devname>("devname")
-        .data<&anson::Device::toFolder>("toFolder")
+        .data<&anson::Device::tofolder>("tofolder")
+        .data<&anson::Device::org>("org")
+        .func<+[](const anson::Device& inst) { return std::make_shared<anson::Device>(inst); }>("create_ptr")
         ;
+
+    register_ptr_conv<anson::Device, Anson>();
 
         //
         ast->get_field_instance = [ast, ctx](const IJsonable& ans, const string& fieldname) -> meta_any {
@@ -126,8 +136,10 @@ inline static void register_deviceAst(JsonOpt* ctx) {
                     return entt::forward_as_meta(concrete.synode0);
                 if ("devname" == fieldname)
                     return entt::forward_as_meta(concrete.devname);
-                if ("toFolder" == fieldname)
-                    return entt::forward_as_meta(concrete.toFolder);
+                if ("tofolder" == fieldname)
+                    return entt::forward_as_meta(concrete.tofolder);
+                if ("org" == fieldname)
+                    return entt::forward_as_meta(concrete.org);
             }
 
             if (ctx->has_ast(ast->baseAnclass)) {
@@ -180,7 +192,10 @@ inline static void register_synentityAst(JsonOpt* ctx) {
         .data<&anson::SynEntity::uids>("uids")
         .data<&anson::SynEntity::synode>("synode")
         .data<&anson::SynEntity::synoder>("synoder")
+        .func<+[](const anson::SynEntity& inst) { return std::make_shared<anson::SynEntity>(inst); }>("create_ptr")
         ;
+
+    register_ptr_conv<anson::SynEntity, Anson>();
 
         //
         ast->get_field_instance = [ast, ctx](const IJsonable& ans, const string& fieldname) -> meta_any {
@@ -212,8 +227,8 @@ class PathsPage : public anson::Anson {
 public:
     inline static const std::string _type_ = "io.odysz.semantic.tier.docs.PathsPage";
     string device;
-    int start;
-    int end;
+    int start{};
+    int end{};
     map<string, vector<LangExt::VarType>> clientPaths;
 
     PathsPage() : Anson() {
@@ -250,7 +265,10 @@ inline static void register_pathspageAst(JsonOpt* ctx) {
         .data<&anson::PathsPage::start>("start")
         .data<&anson::PathsPage::end>("end")
         .data<&anson::PathsPage::clientPaths>("clientPaths")
+        .func<+[](const anson::PathsPage& inst) { return std::make_shared<anson::PathsPage>(inst); }>("create_ptr")
         ;
+
+    register_ptr_conv<anson::PathsPage, Anson>();
 
         //
         ast->get_field_instance = [ast, ctx](const IJsonable& ans, const string& fieldname) -> meta_any {
@@ -289,7 +307,7 @@ public:
     string uri64;
     string shareby;
     string sharedate;
-    long size;
+    long size{};
     string mime;
     string folder;
 
@@ -348,7 +366,10 @@ inline static void register_expsyncdocAst(JsonOpt* ctx) {
         .data<&anson::ExpSyncDoc::size>("size")
         .data<&anson::ExpSyncDoc::mime>("mime")
         .data<&anson::ExpSyncDoc::folder>("folder")
+        .func<+[](const anson::ExpSyncDoc& inst) { return std::make_shared<anson::ExpSyncDoc>(inst); }>("create_ptr")
         ;
+
+    register_ptr_conv<anson::ExpSyncDoc, SynEntity>();
 
         //
         ast->get_field_instance = [ast, ctx](const IJsonable& ans, const string& fieldname) -> meta_any {
@@ -418,16 +439,16 @@ public:
     string synuri;
     string docTabl;
     ExpSyncDoc doc;
-    PageInf  pageInf;
+    PageInf pageInf;
     vector<string> deletings;
     string stamp;
     PathsPage syncingPage;
     Device device;
     vector<ExpSyncDoc> syncQueries;
-    int blockSeq;
+    int blockSeq{};
     string org;
-    bool reset;
-    int limit;
+    bool reset{};
+    int limit{};
 
     DocsReq() : UserReq() {
         Type(_type_);
@@ -522,7 +543,7 @@ public:
     string docTabl;
     PathsPage syncingPage;
     string collectId;
-    int blockSeqReply;
+    int blockSeqReply{};
     string org;
     Device device;
     string stamp;
