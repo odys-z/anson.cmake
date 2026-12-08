@@ -205,43 +205,25 @@ inline static ostream& serialize_list(ostream& os, const meta_any &list_any,
 inline static ostream& serialize_map(ostream& os, const meta_any &map_any,
                        const vector<string> &val_type, const JsonOpt &opts) {
     os << '{';
-    bool first = true;
 
-    if (AnsonAst * ast = opts.ast<AnsonAst>(val_type[0]); ast) {
-        if (!ast->isJsonable)
-            anerror(string_view(std::format("Ast {} is not jsonable? ", ast->anclass)));
-        else if (auto view = map_any.as_associative_container(); view) {
-            for (auto [k, v] : view) {
-                if (first) first = false; else os << ',';
-                os << '"' << k.cast<const string&>() << "\": ";
-
-                entt::meta_any element_obj = "true" == val_type[1] ? *v : v.as_ref();
-
-                if (!element_obj)
-                    os << "null";
-                else if (auto* p = element_obj.try_cast<const IJsonable>())
-                    p->toBlock(os, opts);
-                else {
-                    anerror(std::format("serialize_map(): Element of map<string, {}> is not an IJsonable.",
-                                        val_type[0]));
-                    os << "null";
-                }
-            }
-        }
-        else
-            anerror("serialize_map(): Not an associative container, map<string, "s + val_type[0]);
-    }
-    else if (auto view = map_any.as_associative_container(); view) {
+    if (auto view = map_any.as_associative_container(); view) {
         bool first = true;
         for (auto [k, v] : view) {
             if (first) first = false; else os << ',';
             os << '"' << k.cast<const string&>() << "\": ";
             // os << '"' << Anson::escape(k.cast<const string&>(), opts) << "\": ";
-            serialize_val(os, v, val_type, opts);
+
+            // The same as serialize_list(): a shared_ptr value is dereferenced.
+            entt::meta_any element_obj = *v;
+            if (element_obj)
+                serialize_val(os, element_obj, val_type, opts);
+            else
+                serialize_val(os, v, val_type, opts);
         }
     }
     else
-        anerror("Todo: list of "s + val_type[0] + ", ptr " + val_type[1]);
+        anerror(std::format("serialize_map(): Not an associative container, map<string, {}, ptr {}",
+                            val_type[0], val_type[1]));
 
     return os << '}';
 }
