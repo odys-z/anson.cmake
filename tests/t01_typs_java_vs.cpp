@@ -55,7 +55,7 @@ TEST(VarAnyTest, VarType) {
     ASSERT_EQ(R"("hello")", json_result);
 
     // C-style string
-    entt::meta_any any_cs{"world"};
+    entt::meta_any any_cs{static_cast<const char*>("world")}; // EnTT 4 keeps a literal as char[N]
     LangExt::VarType var_cs = LangExt::any2var(any_cs);
     ASSERT_TRUE(std::holds_alternative<std::string>(var_cs));
     EXPECT_EQ(std::get<std::string>(var_cs), "world");

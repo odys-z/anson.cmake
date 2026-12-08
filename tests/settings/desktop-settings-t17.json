@@ -1,0 +1,12 @@
+{"type": "io.oz.anclient.app.DesktopSettings",
+ "admin": "ody",
+ "domains": {
+   "zsu": {"type": "io.oz.anclient.app.DomainSettings",
+           "uid": "ody",
+           "pswd": "xx",
+           "jservs": {"X": "http://x"},
+           "profile": {"type": "io.odysz.semantic.tier.docs.DocProfile",
+                       "domain": "zsu",
+                       "device": {"type": "io.odysz.semantic.tier.docs.Device", "id": "X0001"}}},
+   "ura": {"type": "io.oz.anclient.app.DomainSettings", "uid": "syr"}},
+ "devname": "d"}

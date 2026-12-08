@@ -23,7 +23,7 @@ inline static entt::meta_data find_field_recursive(entt::meta_type type, id_type
 
     // base classes
     for (auto [id, base] : type.base()) {
-        if (auto data = find_field_recursive(base, key); data) {
+        if (auto data = find_field_recursive(base.type(), key); data) {
             return data;
         }
     }
@@ -498,7 +498,7 @@ private:
 
             auto data = find_field_recursive(top.instance.type(), active_key);
             if (data) {
-                std::string fieldname = data.name();
+                std::string fieldname{data.name()};
                 andebug(std::format("set_value(): setting {}, active_key: {}",
                                 fieldname, active_key));
 
@@ -591,7 +591,7 @@ public:
             meta_type type = top.instance.type();
             auto datafield = find_field_recursive(type, active_key);
             if (datafield) {
-                std::string fieldname = datafield.name();
+                std::string fieldname{datafield.name()};
                 andebug("start_obj(): Starting object, field name: "s + fieldname);
 
                 if (contxt->asts->contains(top.val_astid)) {
@@ -714,8 +714,8 @@ public:
                 else if (stack.back().is_map) {
                     meta_type val_type = resolve(hashed_string{stack.back().val_astid.c_str()});
                     meta_type obj_type = top.instance.type();
-                    andebug(std::format("end_obj(): fd_type.id() {}, map_type.id() {}", val_type.id(), obj_type.id()));
-                    if (val_type.id() == obj_type.id()) {
+                    andebug(std::format("end_obj(): fd_type.id() {}, map_type.id() {}", val_type.alias(), obj_type.alias()));
+                    if (val_type.alias() == obj_type.alias()) {
                         auto view = stack.back().instance.as_associative_container();
                         if (view) {
                             entt::meta_any key{std::move(stack.back().map_key)};
@@ -732,7 +732,7 @@ public:
                     meta_type obj_type = top.instance.type();
                     std::string typname{obj_type.info().name()};
                     andebug(std::format("end_obj(): list-container.type-id() {}, info: {}",
-                                        obj_type.id(), typname));
+                                        obj_type.alias(), typname));
                         auto view = stack.back().instance.as_sequence_container();
                         if (view) {
 
@@ -810,7 +810,7 @@ public:
         if (active_key != 0 && !stack.empty()) {
             auto data = find_field_recursive(stack.back().instance.type(), active_key);
             if (data) {
-                std::string fieldname = data.name();
+                std::string fieldname{data.name()};
                 andebug(std::format("start_array(): starting, field key {}, name {}",
                                     active_key, fieldname));
 
@@ -890,7 +890,7 @@ public:
                                             data.name(), key_to_update));
                     }
                     else
-                        anerror("end_array(): Failed to set back (copy) "s + data.name());
+                        anerror("end_array(): Failed to set back (copy) "s + std::string{data.name()});
 
                     if (Anson* v = stack.back().instance.try_cast<anson::Anson>())
                         // This line causes the lack of get_field_instance() callback problem for some basic type registration, e.g. SemanExpr.

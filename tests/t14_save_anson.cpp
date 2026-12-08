@@ -4,7 +4,7 @@
 #include <nlohmann/json.hpp>
 
 #include "io/odysz/entt_jserv.h"
-#include "expect/t14_app_settings.hpp"
+#include "gen/app_settings.hpp"
 
 namespace anson {
 
@@ -62,12 +62,12 @@ TEST(T14_SAVE, DesktopSettings) {
 
     register_asts(asts);
     register_anclient_cmake(&contxt, "ast");
-    register_desktopsettingsAst(&contxt);
+    register_qmltest(&contxt, "ast");
 
     DesktopSettings ds;
     Anson::from_file("settings/app-settings-t14.json", ds, &contxt);
 
-    ASSERT_EQ("my", ds.market);
+    ASSERT_EQ("my", ds.market_id);
     ds.to_file("output-t14.json", &contxt);
 
     DesktopSettings ds2;

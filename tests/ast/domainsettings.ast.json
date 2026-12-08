@@ -1,0 +1,13 @@
+{ "type": "io.odysz.reflect.AnsonAst",
+  "dataAnclass": "io.oz.anclient.app.DomainSettings",
+  "baseAnclass": "io.odysz.anson.Anson",
+  "fields" : {
+    "uid"    : {"dataAnclass": "string"},
+    "synode" : {"dataAnclass": "string"},
+    "jservs" : {"dataAnclass": "map<string, string"},
+    "profile": {"dataAnclass": "io.odysz.semantic.tier.docs.DocProfile"},
+    "local"  : {"dataAnclass": "string"},
+    "pswd"   : {"dataAnclass": "string"}
+  },
+  "ctorsemantics": []
+}

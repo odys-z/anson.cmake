@@ -56,8 +56,8 @@ find_package(boost_url CONFIG REQUIRED)
 # vcpkg install openssl
 find_package(OpenSSL REQUIRED)
 
-# vcpkg install entt
-find_package(EnTT CONFIG REQUIRED)
+# vcpkg install entt (4.0 or newer: meta_type::alias(), meta_base::type())
+find_package(EnTT 4.0 CONFIG REQUIRED)
 
 # vcpkg install nlohmann-json
 find_package(nlohmann_json CONFIG REQUIRED)
