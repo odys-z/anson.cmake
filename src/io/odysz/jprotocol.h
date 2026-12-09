@@ -6,6 +6,7 @@
 #include "common.h"
 #include "reflect.h"
 #include "module/rs.h"
+#include "semantic/x.h"
 
 namespace anson {
 
@@ -215,6 +216,13 @@ public:
 
     // FIXME: should be {string: VarType}, see java version.
     std::map<std::string, Anson> map;
+
+    /**
+     * The exception rejecting the request, java's AnsonResp.ex, e.g. a DocsException
+     * of regist_login, deserialized as its subclass if registered, see register_ptr_conv().
+     * Null if the request is not rejected, or the server is older than semantic.jserv 1.6.4.
+     */
+    shared_ptr<SemanticException> ex;
 
     AnsonResp() : AnsonResp("NA") {}
     AnsonResp(string a) : AnsonBody(a) { Type(_type_); }
@@ -429,6 +437,13 @@ using OnOk = std::function<void(AnsonResp& resp)>;
  * };
  */
 using OnError = std::function<void(MsgCode::Code code, const std::string msg, const vector<std::string>& args)>;
+
+/**
+ * Error callback with the reply's exception, AnsonResp::ex, e.g. a DocsException,
+ * or null if the reply has none (an older server, or a client side error, e.g. exIo).
+ * @since 0.1.8
+ */
+using OnErrx = std::function<void(MsgCode::Code code, const std::string& msg, const shared_ptr<SemanticException>& ex)>;
 
 using OnProgress = std::function<void(const std::string& msg, const string& args)>;
 

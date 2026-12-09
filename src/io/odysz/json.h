@@ -350,7 +350,8 @@ inline static void specialize_respmsg(const JsonOpt* ctx) {
         map<string, AnsonField>{
             {"m", {.fieldname="m", .dataAnclass = "string"}},
             {"rs", {.fieldname="rs", .dataAnclass = "list<"s + AnResultset::_type_}},
-            {"map", {.fieldname="map", .dataAnclass = "map<string,string"}}
+            {"map", {.fieldname="map", .dataAnclass = "map<string,string"}},
+            {"ex",  {.fieldname="ex", .dataAnclass = SemanticException::_type_, .isptr = "true"}}
         });
 
     entt::meta_factory<anson::AnsonResp>()
@@ -361,6 +362,7 @@ inline static void specialize_respmsg(const JsonOpt* ctx) {
         .data<&anson::AnsonResp::m>("m")
         .data<&anson::AnsonResp::rs>("rs")
         .data<&anson::AnsonResp::map>("map")
+        .data<&anson::AnsonResp::ex>("ex")
         .func<+[](const AnsonResp &inst) -> std::shared_ptr<AnsonResp> {
             andebug(string_view(std::format("{}.func<create_ptr>(const inst)", AnsonResp::_type_)));
             return std::make_shared<AnsonResp>(inst);
@@ -378,6 +380,8 @@ inline static void specialize_respmsg(const JsonOpt* ctx) {
                 return entt::forward_as_meta(concrete.rs);
             else if ("map" == fieldname)
                 return entt::forward_as_meta(concrete.map);
+            else if ("ex" == fieldname)
+                return entt::forward_as_meta(concrete.ex);
         }
 
         if (ctx->has_ast(ast->baseAnclass)) {

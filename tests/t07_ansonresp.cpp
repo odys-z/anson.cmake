@@ -79,9 +79,46 @@ TEST(T07_AnsonResponse, Serialize) {
     std::cout << endl << "Serialized JSON: " << json_result << std::endl;
     ASSERT_EQ((R"({"type": "io.odysz.semantic.jprotocol.AnsonMsg",)"
                R"("body": [{"type": "io.odysz.semantic.jprotocol.AnsonResp",)"
-               R"("a": "NA","uri": "AnsonResponse.Serialize","m": "TEST AnsonRespse Serialize",)"
+               R"("a": "NA","uri": "AnsonResponse.Serialize","ex": null,"m": "TEST AnsonRespse Serialize",)"
                R"("map": {},"rs": []}],"code": "ok",)"
                R"("header": {"iv64": "","ssToken": "","ssid": "","uid": "","usrAct": []},)"
                R"("port": "query","seq": 0,"version": ""})")
               , json_result) << "serialzied josn string";
+}
+
+/**
+ * An error reply as java's ServPort.errx() writes it (semantic.jserv 1.6.4), parsed once:
+ * the exception is in AnsonResp.ex, besides the message in m. Its subclasses, e.g. DocsException,
+ * are tested in anclient.cmake.
+ */
+TEST(T07_AnsonResp, ReplyEx) {
+    AstMap asts;
+    JsonOpt opts{&asts};
+    register_jserv(&opts);
+
+    string json = R"({"type": "io.odysz.semantic.jprotocol.AnsonMsg", "code": "exSession", "opts": null, "port": "session", "header": null, )"
+        R"("body": [{"type": "io.odysz.semantic.jprotocol.AnsonResp", "rs": null, "parent": "io.odysz.semantic.jprotocol.AnsonMsg", "a": null, )"
+        R"("ex": {"type": "io.odysz.semantics.x.SemanticException", "excode": 0}
+, "m": "Device cpp-test is not registered in domain pm-1.", "map": null, "uri": null}
+], "addr": null, "version": "1.1", "seq": 0})";
+
+    AnsonMsg<AnsonResp> reply{&opts};
+    ASSERT_TRUE(Anson::from_json(json, reply, &opts));
+    ASSERT_EQ(MsgCode::Code::exSession, reply.code);
+
+    AnsonResp& resp = *reply.body[0];
+    ASSERT_NE(nullptr, resp.ex);
+    ASSERT_EQ(SemanticException::_type_, resp.ex->type);
+    ASSERT_EQ(0, resp.ex->excode);
+    ASSERT_EQ("Device cpp-test is not registered in domain pm-1.", resp.m);
+
+    // written back: the field is of its declared type, without "type"
+    string out = reply.toBlock(opts);
+    ASSERT_NE(string::npos, out.find(R"("ex": {"excode": 0})")) << out;
+
+    // a reply without exception
+    AnsonMsg<AnsonResp> ok{&opts};
+    ASSERT_TRUE(Anson::from_json(R"({"type": "io.odysz.semantic.jprotocol.AnsonMsg", "code": "ok", "port": "session", )"
+        R"("body": [{"type": "io.odysz.semantic.jprotocol.AnsonResp", "ex": null, "m": "ok"}]})", ok, &opts));
+    ASSERT_EQ(nullptr, ok.body[0]->ex);
 }
