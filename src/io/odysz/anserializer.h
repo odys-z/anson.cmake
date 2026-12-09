@@ -131,7 +131,6 @@ inline static ostream& serialize_jsonable(ostream &os, meta_any& val,
 
     if (val_ast.isJsonable) {
         const IJsonable *jsonval = val.try_cast<const IJsonable>();
-        const IJsonable *anson = val.try_cast<const Anson>();
         if(jsonval)
             jsonval->toBlock(os, opts);
         else
@@ -148,7 +147,7 @@ inline static ostream& serialize_list(ostream& os, const meta_any &list_any,
 inline static ostream& serialize_map(ostream& os, const meta_any &map_any,
                                      const vector<string> &val_type, const JsonOpt &opts) ;
 
-inline static ostream& serialize_envelope(ostream &os, const Anson& anson, const JsonOpt &opts,
+inline static ostream& serialize_envelope(ostream &os, const IJsonable& anson, const JsonOpt &opts,
                                          bool with_type = true);
 
 /**
@@ -187,7 +186,7 @@ inline static ostream& serialize_val(ostream& os, meta_any &inst,
 
             // a field of its declared type: no "type"
             if (field && !fd_ast->isEnum && !fd_ast->isPortEnum)
-                if (const Anson* an = inst.try_cast<const Anson>(); an && an->anclass == val_type[0])
+                if (const IJsonable* an = inst.try_cast<const IJsonable>(); an && an->anclass == val_type[0])
                     return serialize_envelope(os, *an, opts, false);
 
             serialize_jsonable(os, inst, *fd_ast, opts);
@@ -281,7 +280,7 @@ inline static ostream& serialize_map(ostream& os, const meta_any &map_any,
  * * }
  */
 inline static ostream& serialize_fields(ostream &os,
-                    const map<string, AnsonField> &fields, const anson::Anson& anson, const JsonOpt &opts) {
+                    const map<string, AnsonField> &fields, const IJsonable& anson, const JsonOpt &opts) {
 
      if (fields.size() > 0) {
 
@@ -304,7 +303,7 @@ inline static ostream& serialize_fields(ostream &os,
     return os;
 }
 
-inline static ostream& serialize_kvs(ostream &os, const Anson& anson, const JsonOpt &opts) {
+inline static ostream& serialize_kvs(ostream &os, const IJsonable& anson, const JsonOpt &opts) {
 
     AnsonAst *ast = opts.ast<AnsonAst>(anson.anclass);
     bool comma_by_base = false;
@@ -338,7 +337,7 @@ inline static ostream& serialize_kvs(ostream &os, const Anson& anson, const Json
 /**
  * @param with_type false for a field's value of the field's declared type, see serialize_val().
  */
-inline static ostream& serialize_envelope(ostream &os, const Anson& anson, const JsonOpt &opts,
+inline static ostream& serialize_envelope(ostream &os, const IJsonable& anson, const JsonOpt &opts,
                                          bool with_type) {
     os << '{';
     with_type = with_type && opts.serialize_type;
@@ -353,8 +352,12 @@ inline static ostream& serialize_envelope(ostream &os, const Anson& anson, const
     return  os << '}';
 }
 
+inline void Anson::toEnvelope(const IJsonable& jsonable, ostream& os, const JsonOpt& opts) {
+    serialize_envelope(os, jsonable, opts);
+}
+
 inline const IJsonable* Anson::toBlock(ostream& os, const JsonOpt& opts) const {
-    serialize_envelope(os, *this, opts);
+    toEnvelope(*this, os, opts);
     return this;
 }
 

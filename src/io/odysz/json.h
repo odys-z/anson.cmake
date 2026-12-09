@@ -102,6 +102,7 @@ inline static void register_asts(AstMap &asts) {
     entt::meta_factory<anson::IJsonable>()
         .type(enttype)
         .data<&anson::IJsonable::anclass>("anclass")
+        .data<&anson::IJsonable::type>("type")
         ;
 
     anclass = IJsonable::_anclass_;
@@ -141,7 +142,7 @@ inline static void register_asts(AstMap &asts) {
         .base<IJsonable>()
         .ctor<>()
         // .ctor<const std::string&, const std::string>()
-        .data<&anson::Anson::type>("type")
+        // "type" is registered with IJsonable
         ;
 
     //
@@ -582,6 +583,33 @@ inline static void register_msgs(const JsonOpt* ctx) {
         .data<&anson::AnsonBody::a>("a")
         .data<&anson::AnsonBody::parent>("parent")
         ;
+
+    // SemanticException, an IJsonable as java's since semantic.DA 1.5.33, can be held by shared_ptr<SemanticException>
+    ast = createAST<SemanticException, AnsonAst>(*ctx->asts, IJsonable::_anclass_, map<string, AnsonField>{
+        {"excode", {.fieldname="excode", .dataAnclass = "int"}}
+    });
+
+    ast->get_field_instance
+        = [ast, ctx](const IJsonable& ans, const string& fieldname) -> meta_any {
+        if ("excode" == fieldname)
+            return entt::forward_as_meta(static_cast<const SemanticException&>(ans).excode);
+
+        if (ctx->has_ast(ast->baseAnclass)) {
+            AnsonAst *bast = ctx->ast<AnsonAst>(ast->baseAnclass);
+            return bast->get_field_instance(ans, fieldname);
+        }
+        anerror("get_field_instance<SemanticException>(): Failed to get entt instance (meta_any): "s + fieldname);
+        return {};
+    };
+
+    entt::meta_factory<anson::SemanticException>()
+        .type(ast->enttypeid)
+        .base<anson::IJsonable>()
+        .ctor<>()
+        .data<&anson::SemanticException::excode>("excode")
+        .func<+[](const SemanticException& inst) { return std::make_shared<SemanticException>(inst); }>("create_ptr")
+        ;
+    entt::meta_factory<std::shared_ptr<SemanticException>>().template conv<std::shared_ptr<IJsonable>>();
 }
 
 template<typename C>

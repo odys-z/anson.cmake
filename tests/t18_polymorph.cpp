@@ -227,3 +227,48 @@ TEST(T18_Polymorph, NullPtr) {
 }
 
 }
+
+namespace anson {
+
+/**
+ * SemanticException is a TransException implementing IJsonable, as java's since semantic.DA 1.5.33:
+ * only excode is written. Its subclass DocsException, held by a shared_ptr<SemanticException>,
+ * is tested in Anclient.cmake.
+ */
+TEST(T18_Polymorph, SemanticException) {
+    AstMap asts;
+    JsonOpt contxt{&asts};
+    register_t18(asts, contxt);
+    register_msgs(&contxt);
+
+    static_assert(std::is_base_of_v<IJsonable, SemanticException>);
+    static_assert(std::is_base_of_v<TransException, SemanticException>);
+    static_assert(!std::is_base_of_v<Anson, SemanticException>);
+
+    SemanticException x("semantics error");
+    x.excode = 91;
+    ASSERT_EQ("semantics error", string(x.what()));
+
+    string json = x.toBlock(contxt);
+    ASSERT_EQ(R"({"type": "io.odysz.semantics.x.SemanticException","excode": 91})", json);
+
+    // through the interface, as java's IJsonable.toBlock()
+    const IJsonable& j = x;
+    ASSERT_EQ(json, j.toBlock(contxt));
+
+    SemanticException y;
+    ASSERT_EQ("", string(y.what()));
+    ASSERT_TRUE(IJsonable::from_json(json, y, &contxt));
+    ASSERT_EQ(91, y.excode);
+    ASSERT_EQ(SemanticException::_type_, y.type);
+    ASSERT_EQ(SemanticException::_type_, y.anclass);
+
+    // still thrown and caught as before
+    try {
+        throw SemanticException("Can not open the file {}!", "x.json");
+    } catch (const TransException& e) {
+        ASSERT_EQ("Can not open the file x.json!", string(e.what()));
+    }
+}
+
+}

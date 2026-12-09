@@ -163,30 +163,24 @@ inline ostream& LangExt::serialize_var(ostream& os, const entt::meta_any & v, co
     return os << "null";
 }
 
+template<typename T>
+inline static bool parse(const string& json, T &an, const JsonOpt *opts);
+
 class IJsonable {
 protected:
     void Anclass(const string & anc) {anclass = anc;}
 
-    /** Only for direct subclasses, Anson, JavaEnum, etc. */
-    IJsonable(const string &ancls): anclass(ancls) {}
+    void Type(const string &t, const string &anclass) {
+        type = t;
+        Anclass(anclass);
+    }
 
-    // Desgin Notes
-    // inline static JsonOpt* contxt_ptr = nullptr;
-    /**
-     * contxt_ptr is a reflect context, stands for different bridge to json.
-     * The difference comes with the diferent sets of AST definitions, and
-     * each jsonable object has a connection to JSON.
-     * Currently, 0.1.2, only JavaEnum is using this field.
-     *
-     * TODO This should be generalized to all IJsonables.
-     * @since 0.1.2
-     */
-    // JsonOpt* contxt_ptr = nullptr;
-    // Reason to remove:
-    // 1. Different libs can have Anson class name conflicts.
-    //    A static contxt_ptr is not enough.
-    // 2. It's a burden to create every objects with an arg of contxt_ptr,
-    //    and user can use object without serializing.
+    void Type(const string &t) { Type(t, t); }
+
+    /** Only for direct subclasses, Anson, SemanticException, etc. */
+    IJsonable(const string &tp) : anclass(tp), type(tp) {}
+
+    IJsonable(const string &javatype, const string &anclass) : anclass(anclass), type(javatype) {}
 
 public:
     inline static const string _anclass_ = "io.odysz.anson.IJsonable";
@@ -203,15 +197,21 @@ public:
      */
     string anclass;
 
+    /**
+     * The java type, i.e. java's Object.getClass().getName(), which is serialized as "type".
+     * Empty for implementations which are not serialized as objects, e.g. JavaEnum.
+     */
+    string type;
+
     IJsonable() {}
 
     virtual const IJsonable* toBlock(ostream& os, const JsonOpt& opts) const = 0;
 
     /** @see #toBlock(OutputStream, JsonOpt...) */
-    virtual string toBlock(JsonOpt& opt) const {
+    string toBlock(const JsonOpt& opts) const {
         std::ostringstream bos;
-        toBlock(bos, opt);
-        return bos.str();
+        toBlock(bos, opts);
+        return std::move(bos).str();
     }
 
     /**
@@ -223,6 +223,19 @@ public:
     virtual const IJsonable* toJson(string& buf) const = 0;
 
     virtual ~IJsonable() {}
+
+    template <typename T>
+    static bool from_json(const string& json, T &an, const JsonOpt *opts) {
+        return parse(json, an, opts);
+    }
+
+    template <typename An>
+    static bool from_file(const string& pth, An & an, const JsonOpt* contx_ptr);
+
+    void to_file(const string& pth, const JsonOpt *jsopt) const {
+        std::ofstream ofstream(pth);
+        toBlock(ofstream, *jsopt);
+    }
 
     static std::string escape(const std::string& s, const JsonOpt& opts) {
         std::stringstream ss;
@@ -296,10 +309,6 @@ inline static std::ostream& operator<<(std::ostream& os, const JavaEnum& enm) {
 
 template<typename T>
 class EnTTSaxParser;
-class Anson;
-
-template<typename T>
-inline static bool parse(const string& json, T &an, const JsonOpt *opts);
 
 /**
  * @brief The Anson class
@@ -307,15 +316,8 @@ inline static bool parse(const string& json, T &an, const JsonOpt *opts);
  */
 class Anson : public IJsonable {
 protected:
-    void Type(const string &t, const string &anclass) {
-        type = t;
-        Anclass(anclass);
-    }
-
-    void Type(const string &t) { Type(t, t); }
-
     /** Shortcut for direct subclasses */
-    Anson(const string &tp) : IJsonable(tp), type(tp) {}
+    Anson(const string &tp) : IJsonable(tp) {}
 
     /**
      * Shortcut for direct subclasses
@@ -323,41 +325,28 @@ protected:
      * @param tp
      * @param ancls (astid) can be different if is a template specialized.
      */
-    Anson(const string &tp, const string &ancls) : IJsonable(ancls), type(tp) {}
+    Anson(const string &tp, const string &ancls) : IJsonable(tp, ancls) {}
 
 public:
     virtual ~Anson() = default;
 
     inline static const string _type_ = "io.odysz.anson.Anson";
 
-    string type;
+    Anson() : IJsonable(_type_) {}
 
-    Anson() : type(_type_) { Type(_type_); }
+    /**
+     * Writes an IJsonable as an object, {"type": ..., fields...}, as java's Anson.toEnvelope(),
+     * for the implementations of IJsonable::toBlock(), e.g. SemanticException's.
+     */
+    static void toEnvelope(const IJsonable& jsonable, ostream& os, const JsonOpt& opts);
 
-    template <typename T>
-    static bool from_json(const string& json, T &an, const JsonOpt *opts) {
-        return parse(json, an, opts);
-    }
-
-    template <typename An>
-    static bool from_file(const string& pth, An & an, const JsonOpt* contx_ptr);
-
-    string toBlock(const JsonOpt &jsopt) const {
-        std::stringstream ss;
-        toBlock(ss, jsopt);
-        return std::move(ss).str();
-    }
+    using IJsonable::toBlock;
 
     const IJsonable* toBlock(ostream& os, const JsonOpt& opts) const override;
 
     const IJsonable* toJson(string& buf) const override {
         anerror("Don't call this in cpp");
         return this;
-    }
-
-    void to_file(const string& pth, const JsonOpt *jsopt) {
-        std::ofstream ofstream(pth);
-        toBlock(ofstream, *jsopt);
     }
 
     static std::string posix_path(const std::string& s) {
@@ -460,11 +449,11 @@ public:
 };
 
 template <typename An>
-bool Anson::from_file(const string& pth, An & an, const JsonOpt* contxt_ptr) {
+bool IJsonable::from_file(const string& pth, An & an, const JsonOpt* contxt_ptr) {
     EnTTSaxParser h(an, contxt_ptr);
     an.type = "";
 
-    if (!h.contxt || !h.contxt->asts || !h.contxt->has_ast(Anson::_type_))
+    if (!h.contxt || !h.contxt->asts || !h.contxt->has_ast(IJsonable::_anclass_))
         throw AnsonException("Cannot deserialize json without contxt asts registered.");
 
     std::ifstream ifstream(pth);

@@ -1,28 +1,34 @@
 #pragma once
 
-// #include "../anson.h"
 #include "../anserializer.h"
+#include "../transact/x.h"
 
 namespace anson {
 
-class SemanticException : public IJsonable, public std::logic_error {
+class SemanticException : public TransException, public IJsonable {
 public:
+    inline static const string _type_ = "io.odysz.semantics.x.SemanticException";
 
-    SemanticException(string m) : logic_error(m) {}
+    int excode{};
+
+    /** For deserializing. */
+    SemanticException() : TransException(""), IJsonable(_type_) {}
+
+    SemanticException(const string& m) : TransException(m), IJsonable(_type_) {}
 
     template <typename... Args>
     SemanticException(std::format_string<Args...> fmt, Args&&... args)
-        : logic_error(std::format(fmt, std::forward<Args>(args)...)) {}
+        : TransException(std::format(fmt, std::forward<Args>(args)...)), IJsonable(_type_) {}
 
-    const IJsonable* toBlock(ostream& os, const JsonOpt& opts) const {
-        os << "\"TODO SemanticExcetion: " << what() << '"';
+    using IJsonable::toBlock;
+
+    const IJsonable* toBlock(ostream& os, const JsonOpt& opts) const override {
+        Anson::toEnvelope(*this, os, opts);
         return this;
     }
 
-    const IJsonable* toJson(string& buf) const {
-        buf += "\"TODO SemanticExcetion: ";
-        buf += what();
-        buf += '"';
+    const IJsonable* toJson(string& buf) const override {
+        anerror("Don't call this in cpp");
         return this;
     }
 };
