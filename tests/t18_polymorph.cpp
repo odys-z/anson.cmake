@@ -11,7 +11,6 @@
 #include <entt/meta/meta.hpp>
 #include <entt/meta/factory.hpp>
 
-#include "io/odysz/entt_jserv.h"
 #include <gen/doc_profile.hpp>
 
 namespace anson {
